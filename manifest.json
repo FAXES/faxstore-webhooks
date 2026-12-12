@@ -1,0 +1,16 @@
+{
+  "id": "webhooks",
+  "name": "Webhooks",
+  "author": "Weblutions",
+  "version": "1.0.0",
+  "min_faxstore_version": "3.4.0",
+  "backend": [
+    "webhooks.js"
+  ],
+  "css": [],
+  "ejs": [
+    "webhooks.ejs"
+  ],
+  "js": [],
+  "npm": []
+}
