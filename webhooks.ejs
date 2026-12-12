@@ -1,0 +1,330 @@
+<%- include('../staff/__header', {title: 'Webhooks'}) %>
+<%
+    const names = Object.fromEntries(wh.endpoints.map(e => [e.id, e.name]));
+    const STATUS = {success: ['Delivered', 'fa-circle-check', 'good'], failed: ['Failed', 'fa-circle-xmark', 'bad'], retrying: ['Retrying', 'fa-clock-rotate-left', 'wait'], sending: ['Sending', 'fa-paper-plane', 'send']};
+    const badge = s => { const b = STATUS[s] || [s, 'fa-circle', '']; return `<span class="wh-badge wh-badge-${b[2]}"><i class="fa-solid ${b[1]}"></i> ${b[0]}</span>`; };
+    const platform = u => /zapier\.com/i.test(u) ? 'Zapier' : /make\.com|integromat/i.test(u) ? 'Make' : /n8n/i.test(u) ? 'n8n' : /pipedream/i.test(u) ? 'Pipedream' : null;
+    const allEvents = Object.values(wh.events).flatMap(g => Object.keys(g));
+    const t = wh.totals || {};
+%>
+<style>
+    .wh { --wh-border: var(--staffBorder, #3f4042); --wh-muted: var(--staffGray, #b3b1b2); --wh-panel: var(--navbg, #25272d); --wh-bg: var(--bg, #1c1e24); --wh-accent: var(--brightBlue, #00a6ff); }
+    .wh [hidden] { display: none !important; }
+    .wh code, .wh-mono { font-family: ui-monospace, Menlo, monospace; font-size: 0.82rem; }
+    .wh code { background: rgba(255, 255, 255, 0.07); padding: 0.05rem 0.3rem; border-radius: 0.25rem; }
+    .wh-head { margin: 0.5rem 0 1rem; }
+    .wh-head h2 { margin: 0; }
+    .wh-intro { color: var(--wh-muted); margin: 0.3rem 0 0; max-width: 50rem; }
+    .wh-nav { display: flex; flex-wrap: wrap; gap: 0.5rem; margin: 0 0 1rem; }
+    .wh-nav a.buttonSmall { margin: 0; width: auto; display: inline-flex; align-items: center; gap: 0.4rem; }
+    .wh-nav .wh-nav-end { margin-left: auto; }
+    .wh-nav-active { background-color: var(--staffAccentLight, #0c4c6e) !important; }
+    .wh-tiles { display: grid; grid-template-columns: repeat(auto-fit, minmax(10.5rem, 1fr)); gap: 0.8rem; margin-bottom: 1rem; }
+    .wh-tile { background: var(--wh-panel); border: 1px solid var(--wh-border); border-radius: 0.8rem; padding: 0.9rem 1rem; min-width: 0; }
+    .wh-tile h5 { margin: 0; color: var(--wh-muted); font-weight: 500; font-size: 0.82rem; }
+    .wh-tile strong { display: block; font-size: 1.6rem; line-height: 1.2; margin: 0.25rem 0 0.15rem; }
+    .wh-tile small { color: var(--wh-muted); font-size: 0.78rem; }
+    .wh-tile-bad { border-color: rgba(209, 33, 59, 0.5); background: rgba(209, 33, 59, 0.07); }
+    .wh-table-wrap { overflow-x: auto; background: var(--wh-panel); border: 1px solid var(--wh-border); border-radius: 0.8rem; }
+    .wh-table { width: 100%; border-collapse: collapse; font-size: 0.88rem; margin: 0; }
+    .wh-table th { text-align: left; font-weight: 600; color: var(--wh-muted); font-size: 0.78rem; text-transform: uppercase; letter-spacing: 0.03em; padding: 0.7rem 0.75rem; border-bottom: 1px solid var(--wh-border); white-space: nowrap; background: none; }
+    .wh-table td { padding: 0.65rem 0.75rem; border-bottom: 1px solid rgba(255, 255, 255, 0.05); vertical-align: middle; }
+    .wh-table tr:last-child td { border-bottom: 0; }
+    .wh-table a { color: inherit; }
+    .wh-name strong { display: block; }
+    .wh-url { display: block; color: var(--wh-muted); font-size: 0.78rem; max-width: 24rem; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+    .wh-muted { color: var(--wh-muted); font-size: 0.8rem; }
+    .wh-badge { display: inline-flex; align-items: center; gap: 0.35rem; padding: 0.15rem 0.6rem; border-radius: 999px; font-size: 0.75rem; font-weight: 600; white-space: nowrap; background: rgba(255, 255, 255, 0.08); }
+    .wh-badge-good { background: rgba(68, 209, 33, 0.15); color: #8af06d; }
+    .wh-badge-bad { background: rgba(209, 33, 59, 0.18); color: #f08a99; }
+    .wh-badge-wait { background: rgba(243, 212, 102, 0.14); color: #f3d466; }
+    .wh-badge-send { background: rgba(0, 166, 255, 0.15); color: #7fd0ff; }
+    .wh-badge-off { color: var(--wh-muted); }
+    .wh-chip { display: inline-block; padding: 0.05rem 0.4rem; border-radius: 0.35rem; font-size: 0.7rem; font-weight: 600; background: rgba(255, 255, 255, 0.08); color: var(--wh-muted); margin-left: 0.35rem; vertical-align: middle; }
+    .wh-bar { display: flex; height: 0.45rem; width: 7rem; border-radius: 999px; overflow: hidden; background: rgba(255, 255, 255, 0.08); margin-top: 0.3rem; }
+    .wh-bar span:first-child { background: var(--greenHover, #44d121); }
+    .wh-bar span + span { background: var(--redHover, #d1213b); }
+    .wh-actions { white-space: nowrap; text-align: right; }
+    .wh-actions .tableButton, .wh-actions form { display: inline-block; margin: 0 0 0 0.25rem; }
+    .wh-actions button.tableButton { width: auto; cursor: pointer; }
+    .wh-empty { text-align: center; padding: 2.5rem 1rem !important; color: var(--wh-muted); }
+    .wh-empty > i, .wh-empty > svg { display: block; margin: 0 auto 0.6rem; font-size: 1.6rem; color: var(--wh-accent); }
+    .wh-start { display: grid; grid-template-columns: repeat(auto-fit, minmax(14rem, 1fr)); gap: 0.8rem; max-width: 52rem; margin: 1rem auto 0; text-align: left; }
+    .wh-start div { background: var(--wh-bg); border: 1px solid var(--wh-border); border-radius: 0.6rem; padding: 0.75rem 0.9rem; font-size: 0.84rem; }
+    .wh-start strong { display: block; color: var(--staffText, #fff); margin-bottom: 0.2rem; }
+    .wh-card { background: var(--wh-panel); border: 1px solid var(--wh-border); border-radius: 0.8rem; padding: 1.1rem 1.25rem; margin-bottom: 1rem; }
+    .wh-card-head h3 { margin: 0; font-size: 1.05rem; }
+    .wh-card-head p { margin: 0.2rem 0 0; color: var(--wh-muted); font-size: 0.85rem; }
+    .wh-field { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.3fr); gap: 0.4rem 1.5rem; align-items: center; padding: 0.85rem 0; border-top: 1px solid rgba(255, 255, 255, 0.06); }
+    .wh-card-head + .wh-field { border-top: 0; margin-top: 0.4rem; }
+    .wh-field-stack { grid-template-columns: 1fr; }
+    .wh-field label { display: block; font-weight: 600; font-size: 0.92rem; margin: 0; }
+    .wh-help { margin: 0.15rem 0 0; color: var(--wh-muted); font-size: 0.8rem; line-height: 1.4; }
+    .wh input[type="text"], .wh input[type="url"], .wh select, .wh textarea { margin: 0; width: 100%; }
+    .wh textarea { height: auto; min-height: 5rem; padding: 0.7rem 0.8rem; font-size: 0.88rem; line-height: 1.45; font-family: ui-monospace, Menlo, monospace; }
+    .wh-switch { position: relative; display: inline-flex; cursor: pointer; justify-self: end; }
+    .wh-switch input { position: absolute; opacity: 0; width: 100%; height: 100%; margin: 0; cursor: pointer; }
+    .wh-switch span { display: block; width: 2.6rem; height: 1.5rem; border-radius: 1rem; background: var(--navhover, #3f4042); position: relative; transition: background-color 0.18s ease; }
+    .wh-switch span::after { content: ''; position: absolute; top: 0.2rem; left: 0.2rem; width: 1.1rem; height: 1.1rem; border-radius: 50%; background: #fff; transition: transform 0.18s ease; }
+    .wh-switch input:checked + span { background: var(--greenHover, #44d121); }
+    .wh-switch input:checked + span::after { transform: translateX(1.1rem); }
+    .wh-all { display: flex; align-items: center; gap: 0.6rem; padding: 0.75rem 0.9rem; margin: 0.8rem 0; border-radius: 0.6rem; background: var(--wh-bg); border: 1px solid var(--wh-border); cursor: pointer; }
+    .wh-all input, .wh-event input { width: 1rem; height: 1rem; margin: 0; flex: none; accent-color: var(--wh-accent); }
+    .wh-groups { columns: 16rem; column-gap: 1.5rem; }
+    .wh-group { break-inside: avoid; padding: 0.5rem 0 0.4rem; }
+    .wh-group h4 { margin: 0 0 0.3rem; font-size: 0.8rem; text-transform: uppercase; letter-spacing: 0.04em; color: var(--wh-muted); }
+    .wh-event { display: flex; gap: 0.55rem; align-items: flex-start; padding: 0.3rem 0; cursor: pointer; }
+    .wh-event input { margin-top: 0.2rem; }
+    .wh-event span { display: flex; flex-direction: column; align-items: flex-start; min-width: 0; }
+    .wh-event small { color: var(--wh-muted); font-size: 0.76rem; }
+    .wh-layout { display: grid; grid-template-columns: minmax(0, 1.7fr) minmax(0, 1fr); gap: 1rem; align-items: start; }
+    .wh-secret { display: flex; gap: 0.4rem; margin-top: 0.75rem; }
+    .wh-secret input { font-family: ui-monospace, Menlo, monospace; font-size: 0.8rem !important; }
+    .wh-secret .tableButton, .wh-side form .tableButton { margin: 0; white-space: nowrap; width: auto; cursor: pointer; }
+    .wh-side form { margin: 0.75rem 0 0; display: flex; gap: 0.4rem; }
+    .wh-list { list-style: none; margin: 0.6rem 0 0; padding: 0; }
+    .wh-list li { display: flex; align-items: center; justify-content: space-between; gap: 0.5rem; padding: 0.45rem 0; border-top: 1px solid rgba(255, 255, 255, 0.06); font-size: 0.84rem; }
+    .wh-list li:first-child { border-top: 0; }
+    .wh pre { margin: 0.6rem 0 0; padding: 0.8rem 0.9rem; border-radius: 0.6rem; background: var(--wh-bg); border: 1px solid var(--wh-border); font-size: 0.78rem; line-height: 1.5; overflow: auto; max-height: 32rem; white-space: pre-wrap; overflow-wrap: anywhere; }
+    .wh-savebar { position: sticky; bottom: 0; z-index: 5; display: flex; align-items: center; justify-content: flex-end; gap: 0.75rem; padding: 0.75rem 1rem; background: var(--wh-panel); border: 1px solid var(--wh-border); border-radius: 0.8rem; }
+    .wh-savebar span { color: var(--wh-muted); font-size: 0.85rem; margin-right: auto; }
+    .wh-savebar .buttonSmall { margin: 0; width: auto; }
+    .wh-filters { display: flex; flex-wrap: wrap; gap: 0.5rem; align-items: center; margin-bottom: 0.8rem; }
+    .wh-filters select { width: auto; max-width: 14rem; padding: 0.45rem 0.6rem; }
+    .wh-filters .buttonSmall { margin: 0; width: auto; }
+    .wh-pages { display: flex; justify-content: space-between; margin-top: 0.8rem; }
+    .wh-pages a.buttonSmall { margin: 0; width: auto; }
+    .wh-kv { display: grid; grid-template-columns: max-content 1fr; gap: 0.45rem 1.25rem; margin: 0.8rem 0 0; font-size: 0.86rem; }
+    .wh-kv dt { color: var(--wh-muted); }
+    .wh-kv dd { margin: 0; min-width: 0; overflow-wrap: anywhere; }
+    @media (max-width: 1000px) { .wh-layout, .wh-field { grid-template-columns: 1fr; } .wh-switch { justify-self: start; } }
+</style>
+
+<div class="wh">
+    <div class="wh-head">
+        <h2>Webhooks</h2>
+        <p class="wh-intro">Send your store's events to Zapier, Make, n8n or your own code. Each event is posted as JSON and signed, failed deliveries are tried again, and every delivery is kept here for <%= wh.keepDays %> days.</p>
+    </div>
+
+    <nav class="wh-nav" aria-label="Webhooks">
+        <a class="buttonSmall buttonBlue <%= wh.tab === 'endpoints' ? 'wh-nav-active' : '' %>" href="/staff/webhooks"><i class="fa-solid fa-webhook"></i> Endpoints</a>
+        <a class="buttonSmall buttonBlue <%= wh.tab === 'deliveries' ? 'wh-nav-active' : '' %>" href="/staff/webhooks?tab=deliveries"><i class="fa-solid fa-list-check"></i> Delivery log</a>
+        <a class="buttonSmall buttonGreen wh-nav-end" href="/staff/webhooks?tab=endpoint"><i class="fa-solid fa-plus"></i> Add endpoint</a>
+    </nav>
+
+    <% if(wh.tab === 'endpoints') { %>
+        <div class="wh-tiles">
+            <div class="wh-tile"><h5>Endpoints</h5><strong><%= wh.endpoints.filter(e => e.enabled).length %></strong><small><%= wh.endpoints.length %> in total</small></div>
+            <div class="wh-tile"><h5>Delivered</h5><strong><%= Number(t.success || 0) %></strong><small>In the last 7 days</small></div>
+            <div class="wh-tile <%= Number(t.failed) ? 'wh-tile-bad' : '' %>"><h5>Failed</h5><strong><%= Number(t.failed || 0) %></strong><small>After every retry</small></div>
+            <div class="wh-tile"><h5>Retrying</h5><strong><%= Number(t.retrying || 0) %></strong><small>Waiting for their next try</small></div>
+        </div>
+
+        <div class="wh-table-wrap">
+            <table class="wh-table">
+                <thead><tr><th>Endpoint</th><th>Events</th><th class="disableOnMobile">Last 7 days</th><th>Last delivery</th><th></th></tr></thead>
+                <tbody>
+                    <% if(!wh.endpoints.length) { %>
+                        <tr><td colspan="5" class="wh-empty">
+                            <i class="fa-solid fa-webhook"></i>
+                            No endpoints yet. Add the URL you want your store's events sent to.
+                            <div class="wh-start">
+                                <div><strong>Zapier</strong>Make a Zap with <b>Webhooks by Zapier</b> and <b>Catch Hook</b>, then copy its URL.</div>
+                                <div><strong>Make</strong>Start a scenario with <b>Webhooks</b> and <b>Custom webhook</b>, then copy the address.</div>
+                                <div><strong>n8n</strong>Add a <b>Webhook</b> node set to POST, then copy its Production URL.</div>
+                            </div>
+                        </td></tr>
+                    <% } %>
+                    <% wh.endpoints.forEach(function(e) {
+                        const count = s => Number(wh.stats.find(r => r.endpoint === e.id && r.status === s)?.count || 0);
+                        const ok = count('success'), bad = count('failed'), total = ok + bad + count('retrying'), last = wh.last.find(r => r.endpoint === e.id), app = platform(e.url); %>
+                        <tr>
+                            <td class="wh-name">
+                                <a href="/staff/webhooks?tab=endpoint&id=<%= e.id %>"><strong><%= e.name %><% if(app) { %><span class="wh-chip"><%= app %></span><% } %></strong></a>
+                                <span class="wh-url"><%= e.url %></span>
+                            </td>
+                            <td><%= e.events.includes('*') ? 'All events' : `${e.events.length} event${e.events.length === 1 ? '' : 's'}` %><% if(!e.enabled) { %><div><span class="wh-badge wh-badge-off"><i class="fa-solid fa-pause"></i> Off</span></div><% } %></td>
+                            <td class="disableOnMobile">
+                                <% if(total) { %>
+                                    <span><%= Math.round(ok / total * 100) %>% delivered</span><span class="wh-muted"> of <%= total %></span>
+                                    <div class="wh-bar"><span style="width: <%= ok / total * 100 %>%"></span><span style="width: <%= bad / total * 100 %>%"></span></div>
+                                <% } else { %><span class="wh-muted">Nothing sent</span><% } %>
+                            </td>
+                            <td><% if(last) { %><%- badge(last.status) %><div class="wh-muted"><%= last.responseCode ? `${last.responseCode} · ` : '' %><span data-ago="<%= last.createdAt %>"></span></div><% } else { %><span class="wh-muted">Never</span><% } %></td>
+                            <td class="wh-actions">
+                                <form method="post" action="/backend/webhooks/endpoints/<%= e.id %>/test"><button type="submit" class="tableButton tableButtonBlue"><i class="fa-solid fa-paper-plane"></i> Test</button></form>
+                                <a class="tableButton tableButtonGreen" href="/staff/webhooks?tab=endpoint&id=<%= e.id %>"><i class="fa-solid fa-pen"></i> Edit</a>
+                            </td>
+                        </tr>
+                    <% }); %>
+                </tbody>
+            </table>
+        </div>
+
+    <% } else if(wh.tab === 'endpoint') { const e = wh.endpoint || {events: [], enabled: true, headers: ''}, all = e.events.includes('*'); %>
+        <div class="wh-layout">
+            <form method="post" action="/backend/webhooks/endpoints" autocomplete="off">
+                <% if(wh.endpoint) { %><input type="hidden" name="id" value="<%= e.id %>"><% } %>
+                <section class="wh-card">
+                    <header class="wh-card-head"><h3><%= wh.endpoint ? e.name : 'New endpoint' %></h3><p>Where your events are sent.</p></header>
+                    <div class="wh-field">
+                        <div><label for="wh-url">URL</label><p class="wh-help">From Zapier's Catch Hook, Make's Custom webhook, n8n's Webhook node or your own server.</p></div>
+                        <input type="url" id="wh-url" name="url" value="<%= e.url || '' %>" placeholder="https://hooks.zapier.com/hooks/catch/..." required maxlength="2000">
+                    </div>
+                    <div class="wh-field">
+                        <div><label for="wh-name">Name</label><p class="wh-help">So you can tell your endpoints apart.</p></div>
+                        <input type="text" id="wh-name" name="name" value="<%= e.name || '' %>" placeholder="Orders to Google Sheets" maxlength="80">
+                    </div>
+                    <div class="wh-field">
+                        <div><label for="wh-enabled">Send events</label><p class="wh-help">Turn this off to pause the endpoint without deleting it.</p></div>
+                        <label class="wh-switch"><input type="checkbox" id="wh-enabled" name="enabled" value="true" <%= e.enabled ? 'checked' : '' %>><span aria-hidden="true"></span></label>
+                    </div>
+                </section>
+
+                <section class="wh-card">
+                    <header class="wh-card-head"><h3>Events</h3><p>Pick what gets sent. Each event is one POST request.</p></header>
+                    <label class="wh-all"><input type="checkbox" name="events" value="*" id="wh-all" <%= all ? 'checked' : '' %>><span><strong>All events</strong> <span class="wh-muted">including any added in app updates</span></span></label>
+                    <div class="wh-groups" id="wh-groups" <%= all ? 'hidden' : '' %>>
+                        <% Object.entries(wh.events).forEach(function([group, list]) { %>
+                            <div class="wh-group">
+                                <h4><%= group %></h4>
+                                <% Object.entries(list).forEach(function([name, info]) { %>
+                                    <label class="wh-event"><input type="checkbox" name="events" value="<%= name %>" <%= e.events.includes(name) ? 'checked' : '' %>><span><code><%= name %></code><small><%= info[0] %></small></span></label>
+                                <% }); %>
+                            </div>
+                        <% }); %>
+                    </div>
+                    <div class="wh-field">
+                        <div><label for="wh-other">Events from other apps</label><p class="wh-help">Event names other apps emit, like <code>support:ticketOpened</code>. Separate them with commas.</p></div>
+                        <input type="text" id="wh-other" name="other" value="<%= e.events.filter(n => n !== '*' && !allEvents.includes(n)).join(', ') %>" placeholder="support:ticketOpened">
+                    </div>
+                </section>
+
+                <section class="wh-card">
+                    <header class="wh-card-head"><h3>Extra headers</h3><p>Optional. Sent with every request, one per line, for endpoints that need a key.</p></header>
+                    <div class="wh-field wh-field-stack">
+                        <textarea name="headers" rows="3" placeholder="Authorization: Bearer your-key" data-gramm_editor="false"><%= e.headers %></textarea>
+                    </div>
+                </section>
+
+                <div class="wh-savebar">
+                    <span>Only the store owner can manage webhooks.</span>
+                    <% if(wh.endpoint) { %><button type="submit" class="buttonSmall buttonRed" formaction="/backend/webhooks/endpoints/<%= e.id %>/delete" formnovalidate onclick="return confirm('Delete this endpoint and its delivery log?')"><i class="fa-solid fa-trash-can"></i> Delete</button><% } %>
+                    <button type="submit" class="buttonSmall buttonGreen"><i class="fa-solid fa-check"></i> <%= wh.endpoint ? 'Save endpoint' : 'Add endpoint' %></button>
+                </div>
+            </form>
+
+            <aside class="wh-side">
+                <% if(wh.endpoint) { %>
+                    <section class="wh-card">
+                        <header class="wh-card-head"><h3>Send a test</h3><p>Sends the last real event of that type when there is one, so Zapier and Make can see every field.</p></header>
+                        <form method="post" action="/backend/webhooks/endpoints/<%= e.id %>/test">
+                            <select name="event" aria-label="Event to send">
+                                <option value="test">Test ping</option>
+                                <% (all ? allEvents : e.events.filter(n => allEvents.includes(n))).forEach(function(name) { %><option value="<%= name %>"><%= name %></option><% }); %>
+                            </select>
+                            <button type="submit" class="tableButton tableButtonBlue"><i class="fa-solid fa-paper-plane"></i> Send</button>
+                        </form>
+                    </section>
+                    <section class="wh-card">
+                        <header class="wh-card-head"><h3>Signing secret</h3><p>Use it to check a request came from your store. See Checking signatures below.</p></header>
+                        <div class="wh-secret">
+                            <input type="password" id="wh-secret" value="<%= e.secret %>" readonly aria-label="Signing secret">
+                            <button type="button" class="tableButton tableButtonBlue" id="wh-reveal">Show</button>
+                            <button type="button" class="tableButton tableButtonGreen" id="wh-copy">Copy</button>
+                        </div>
+                        <form method="post" action="/backend/webhooks/endpoints/<%= e.id %>/secret"><button type="submit" class="tableButton tableButtonRed" onclick="return confirm('Make a new secret? The old one stops working straight away.')"><i class="fa-solid fa-arrow-rotate-right"></i> Make a new secret</button></form>
+                    </section>
+                    <section class="wh-card">
+                        <header class="wh-card-head"><h3>Recent deliveries</h3></header>
+                        <ul class="wh-list">
+                            <% if(!wh.recent.length) { %><li class="wh-muted">Nothing sent yet.</li><% } %>
+                            <% wh.recent.forEach(function(d) { %>
+                                <li><a href="/staff/webhooks?tab=deliveries&id=<%= d.id %>"><code><%= d.event %></code></a><span><%- badge(d.status) %></span></li>
+                            <% }); %>
+                        </ul>
+                    </section>
+                <% } %>
+                <section class="wh-card">
+                    <header class="wh-card-head"><h3>Checking signatures</h3><p>Optional, for your own code. Zapier, Make and n8n work without it.</p></header>
+                    <p class="wh-help">Each request has <code>X-FaxStore-Timestamp</code> and <code>X-FaxStore-Signature</code>. The signature is an HMAC SHA-256 of the timestamp, a full stop and the raw body.</p>
+<pre>const expected = 'sha256=' + crypto
+  .createHmac('sha256', secret)
+  .update(timestamp + '.' + rawBody)
+  .digest('hex');</pre>
+                </section>
+            </aside>
+        </div>
+
+    <% } else if(wh.delivery) { const d = wh.delivery; let body = d.payload; try { body = JSON.stringify(JSON.parse(d.payload), null, 2); } catch(err) {} %>
+        <section class="wh-card">
+            <header class="wh-card-head" style="display: flex; justify-content: space-between; gap: 1rem; flex-wrap: wrap;">
+                <div><h3><code><%= d.event %></code> <%- badge(d.status) %></h3><p>Sent to <%= names[d.endpoint] || 'a deleted endpoint' %></p></div>
+                <form method="post" action="/backend/webhooks/deliveries/<%= d.id %>/resend"><button type="submit" class="buttonSmall buttonBlue" style="margin: 0; width: auto;"><i class="fa-solid fa-arrow-rotate-right"></i> Send again</button></form>
+            </header>
+            <dl class="wh-kv">
+                <dt>Event ID</dt><dd class="wh-mono"><%= d.eventId %></dd>
+                <dt>Created</dt><dd><span data-ago="<%= d.createdAt %>"></span></dd>
+                <dt>Attempts</dt><dd><%= d.attempts %> of <%= wh.retries.length + 1 %></dd>
+                <dt>Response</dt><dd><%= d.responseCode || 'No response' %><%= d.duration != null ? ` in ${d.duration}ms` : '' %></dd>
+                <% if(d.status === 'retrying') { %><dt>Next try</dt><dd><span data-ago="<%= d.nextAttemptAt %>"></span></dd><% } %>
+            </dl>
+        </section>
+        <div class="wh-layout">
+            <section class="wh-card"><header class="wh-card-head"><h3>Request body</h3></header><pre><%= body %></pre></section>
+            <section class="wh-card"><header class="wh-card-head"><h3>Response</h3></header><pre><%= d.response || 'Nothing yet.' %></pre></section>
+        </div>
+        <a class="buttonSmall buttonBlue" style="width: auto; display: inline-flex; gap: 0.4rem;" href="/staff/webhooks?tab=deliveries"><i class="fa-solid fa-arrow-left"></i> Back to the log</a>
+
+    <% } else { const f = wh.filters, link = p => `/staff/webhooks?tab=deliveries&endpoint=${encodeURIComponent(f.endpoint)}&status=${encodeURIComponent(f.status)}&event=${encodeURIComponent(f.event)}&page=${p}`; %>
+        <form class="wh-filters" method="get" action="/staff/webhooks">
+            <input type="hidden" name="tab" value="deliveries">
+            <select name="endpoint" aria-label="Endpoint"><option value="">All endpoints</option><% wh.endpoints.forEach(function(e) { %><option value="<%= e.id %>" <%= f.endpoint === e.id ? 'selected' : '' %>><%= e.name %></option><% }); %></select>
+            <select name="status" aria-label="Status"><option value="">Any status</option><% Object.entries(STATUS).forEach(function([key, s]) { %><option value="<%= key %>" <%= f.status === key ? 'selected' : '' %>><%= s[0] %></option><% }); %></select>
+            <select name="event" aria-label="Event"><option value="">All events</option><% ['test', ...allEvents].forEach(function(name) { %><option value="<%= name %>" <%= f.event === name ? 'selected' : '' %>><%= name %></option><% }); %></select>
+            <button type="submit" class="buttonSmall buttonBlue"><i class="fa-solid fa-filter"></i> Filter</button>
+            <% if(f.endpoint || f.status || f.event) { %><a class="wh-muted" href="/staff/webhooks?tab=deliveries">Clear</a><% } %>
+        </form>
+        <div class="wh-table-wrap">
+            <table class="wh-table">
+                <thead><tr><th>Status</th><th>Event</th><th>Endpoint</th><th class="disableOnMobile">Response</th><th class="disableOnMobile">Attempts</th><th>Sent</th><th></th></tr></thead>
+                <tbody>
+                    <% if(!wh.deliveries.length) { %><tr><td colspan="7" class="wh-empty"><i class="fa-solid fa-list-check"></i>No deliveries<%= f.endpoint || f.status || f.event ? ' match these filters' : ' yet' %>.</td></tr><% } %>
+                    <% wh.deliveries.forEach(function(d) { %>
+                        <tr>
+                            <td><%- badge(d.status) %></td>
+                            <td><code><%= d.event %></code></td>
+                            <td><%= names[d.endpoint] || 'Deleted endpoint' %></td>
+                            <td class="disableOnMobile"><%= d.responseCode || 'No reply' %><% if(d.duration != null) { %><span class="wh-muted"> · <%= d.duration %>ms</span><% } %></td>
+                            <td class="disableOnMobile"><%= d.attempts %><% if(d.status === 'retrying') { %><div class="wh-muted">Next <span data-ago="<%= d.nextAttemptAt %>"></span></div><% } %></td>
+                            <td><span data-ago="<%= d.createdAt %>"></span></td>
+                            <td class="wh-actions"><a class="tableButton tableButtonBlue" href="/staff/webhooks?tab=deliveries&id=<%= d.id %>">View</a></td>
+                        </tr>
+                    <% }); %>
+                </tbody>
+            </table>
+        </div>
+        <div class="wh-pages">
+            <span><% if(wh.page > 1) { %><a class="buttonSmall buttonBlue" href="<%= link(wh.page - 1) %>"><i class="fa-solid fa-arrow-left"></i> Newer</a><% } %></span>
+            <span><% if(wh.more) { %><a class="buttonSmall buttonBlue" href="<%= link(wh.page + 1) %>">Older <i class="fa-solid fa-arrow-right"></i></a><% } %></span>
+        </div>
+    <% } %>
+</div>
+<script>
+    (function() {
+        const rtf = new Intl.RelativeTimeFormat([], {numeric: 'auto'});
+        document.querySelectorAll('[data-ago]').forEach(e => {
+            const ts = Number(e.dataset.ago), m = Math.round((ts - Date.now()) / 60000), a = Math.abs(m);
+            e.textContent = a < 1 ? 'just now' : a < 60 ? rtf.format(m, 'minute') : a < 1440 ? rtf.format(Math.round(m / 60), 'hour') : rtf.format(Math.round(m / 1440), 'day');
+            e.title = new Date(ts).toLocaleString([], {dateStyle: 'medium', timeStyle: 'medium'});
+        });
+        const all = document.getElementById('wh-all'), groups = document.getElementById('wh-groups');
+        if(all) all.addEventListener('change', () => groups.hidden = all.checked);
+        const secret = document.getElementById('wh-secret');
+        if(secret) {
+            document.getElementById('wh-reveal').addEventListener('click', e => { secret.type = secret.type === 'password' ? 'text' : 'password'; e.target.textContent = secret.type === 'password' ? 'Show' : 'Hide'; });
+            document.getElementById('wh-copy').addEventListener('click', e => navigator.clipboard.writeText(secret.value).then(() => { e.target.textContent = 'Copied'; setTimeout(() => e.target.textContent = 'Copy', 1500); }));
+        }
+    })();
+</script>
+<%- include('../staff/__footer') %>
